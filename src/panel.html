@@ -135,6 +135,7 @@ button,input{font:inherit;color:inherit}
 .prices{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px}
 .rois{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px}
 .rois .field{justify-content:flex-end}
+.ud-reset{grid-column:1/-1;justify-self:end;margin-top:-4px;text-align:right}
 .money.from-ct{background:var(--accent-soft);border-style:dashed;cursor:default}
 .cf-bar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 12px;margin:0 0 16px;padding:12px 14px;background:var(--surface);border:1px solid var(--line);border-radius:14px}
 .cf-bar .field{min-width:0}
@@ -858,7 +859,7 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     });
     return c;
   }
-  function blank(n){ var d={n:n,salon:"",pedido:null,real:null,roiReal:null,roiEllos:null,utilReal:null,utilDicha:null}; ETAPAS.forEach(function(s){ d[s.k]={hecho:false,fecha:""}; }); d.cuentas=blankCuentas(); d.caido=null; return d; }
+  function blank(n){ var d={n:n,salon:"",pedido:null,real:null,roiReal:null,roiEllos:null,utilReal:null,utilDicha:null,utilDichaFija:false}; ETAPAS.forEach(function(s){ d[s.k]={hecho:false,fecha:""}; }); d.cuentas=blankCuentas(); d.caido=null; return d; }
   function norm(raw, id){
     var d = blank(Number(raw && raw.n) || Number(String(id).replace(/\D/g,"")) || 0);
     if(!raw) return d;
@@ -869,6 +870,7 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     d.roiEllos = typeof raw.roiEllos==="number" && isFinite(raw.roiEllos) ? raw.roiEllos : null;
     d.utilReal = typeof raw.utilReal==="number" && isFinite(raw.utilReal) ? raw.utilReal : null;
     d.utilDicha = typeof raw.utilDicha==="number" && isFinite(raw.utilDicha) ? raw.utilDicha : null;
+    d.utilDichaFija = raw.utilDichaFija===true && d.utilDicha!=null;
     ETAPAS.forEach(function(s){
       var e = raw[s.k] || {};
       d[s.k] = {hecho: e.hecho===true, fecha: (typeof e.fecha==="string" && /^\d{4}-\d{2}-\d{2}$/.test(e.fecha)) ? e.fecha : ""};
@@ -1102,23 +1104,37 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     function utilField(key, label){
       var f = el("div","field"), lab = el("label",null,label), inp = el("input","money");
       inp.type="text"; inp.inputMode="decimal"; inp.id=key+"-"+id; lab.htmlFor=inp.id; inp.placeholder="€ al año"; inp.autocomplete="off";
-      inp.addEventListener("focus", function(){ if(readOnly || inp.readOnly) return; var v=state[id][key]; inp.value = v==null ? "" : String(v).replace(".",","); inp.select(); });
+      inp.addEventListener("focus", function(){
+        if(readOnly || inp.readOnly) return;
+        var v = key==="utilDicha" ? utilDichaEff(state[id]) : state[id][key];
+        inp.value = v==null ? "" : String(v).replace(".",","); inp.select();
+      });
       inp.addEventListener("input", function(){
         if(inp.readOnly) return;
         var r = parseEuroSigned(inp.value); inp.classList.toggle("invalid", !r.ok);
-        if(r.ok){ state[id][key] = r.v; refresh(id); markDirty(); }
+        if(!r.ok) return;
+        state[id][key] = r.v;
+        if(key==="utilDicha") state[id].utilDichaFija = r.v!=null && !!ctUtilAnual(state[id]);
+        refresh(id); markDirty();
       });
       inp.addEventListener("blur", function(){
         if(inp.readOnly) return;
         var r = parseEuroSigned(inp.value); inp.classList.toggle("invalid", !r.ok);
-        if(r.ok) inp.value = r.v==null ? "" : EUR.format(r.v);
+        if(r.ok){
+          var shown = key==="utilDicha" ? utilDichaEff(state[id]) : r.v;
+          inp.value = shown==null ? "" : EUR.format(shown);
+        }
         flushSoon(); cfReorderSoon(key);
       });
       f.append(lab, inp); return {f:f, inp:inp, lab:lab};
     }
     var ur = utilField("utilReal","Utilidad real"), ud = utilField("utilDicha","Utilidad dicha");
+    var udReset = el("button","linkish sm ud-reset","Usar la de Cuentas"); udReset.type = "button"; udReset.hidden = true;
+    udReset.addEventListener("click", function(){
+      state[id].utilDichaFija = false; refresh(id); markDirty(); flushSoon(); cfReorderSoon("utilDicha");
+    });
     var udiff = el("div","diff"), udiffL = el("span"), udiffV = el("strong"); udiff.append(udiffL, udiffV);
-    utils.append(ur.f, ud.f, udiff);
+    utils.append(ur.f, ud.f, udReset, udiff);
 
     var ol = el("ol","stages"), stageRefs = [];
     ETAPAS.forEach(function(s, i){
@@ -1182,7 +1198,7 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     c.append(head, salon, drop, prog, prices, rois, utils, ol, foot);
     return {el:c, eyebrow:eyebrow, pill:pill, salon:salon, segs:segEls, plbl:plbl, pedido:mp.inp, real:mr.inp, diff:diff, diffL:diffL, diffV:diffV,
             roiReal:rr.inp, roiEllos:re.inp, rdiff:rdiff, rdiffL:rdiffL, rdiffV:rdiffV,
-            utilReal:ur.inp, utilDicha:ud.inp, utilDichaLab:ud.lab, udiff:udiff, udiffL:udiffL, udiffV:udiffV, stages:stageRefs, next:next, del:del,
+            utilReal:ur.inp, utilDicha:ud.inp, utilDichaLab:ud.lab, udReset:udReset, udiff:udiff, udiffL:udiffL, udiffV:udiffV, stages:stageRefs, next:next, del:del,
             drop:drop, dropH:dropH, motivo:motivo, dfecha:dfecha, dConfirm:dConfirm, dCancel:dCancel, dReact:dReact, dropBtn:dropBtn, dropErr:dropErr, isDropOpen:function(){ return dropOpen; }};
   }
 
@@ -1276,13 +1292,16 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
   function utilUI(id){
     var d = state[id], r = cards[id]; if(!d || !r) return;
     roiUI(id);
-    var ct = ctUtilAnual(d), dicha = ct ? ct.v : d.utilDicha;
+    var ct = ctUtilAnual(d), fija = !!(ct && d.utilDichaFija && d.utilDicha!=null), dicha = utilDichaEff(d);
     if(document.activeElement !== r.utilReal){ r.utilReal.value = d.utilReal==null ? "" : EUR.format(d.utilReal); r.utilReal.classList.remove("invalid"); }
-    r.utilDicha.readOnly = readOnly || !!ct;
-    r.utilDicha.classList.toggle("from-ct", !!ct);
-    r.utilDichaLab.textContent = ct ? "Utilidad dicha (Cuentas"+(ct.meses<12 ? ", "+ct.meses+" m" : "")+")" : "Utilidad dicha";
-    r.utilDicha.title = ct ? (ct.meses===12 ? "Utilidad de los 12 meses de la tabla de Cuentas" : "Utilidad de la tabla de Cuentas anualizada: "+ct.meses+" meses con datos") : "";
-    if(ct || document.activeElement !== r.utilDicha){ r.utilDicha.value = dicha==null ? "" : EUR.format(dicha); r.utilDicha.classList.remove("invalid"); }
+    r.utilDicha.readOnly = readOnly;
+    r.utilDicha.classList.toggle("from-ct", !!ct && !fija);
+    r.utilDichaLab.textContent = fija ? "Utilidad dicha (a mano)" : ct ? "Utilidad dicha (Cuentas"+(ct.meses<12 ? ", "+ct.meses+" m" : "")+")" : "Utilidad dicha";
+    r.utilDicha.title = fija ? "Escrita a mano. En Cuentas sale "+EUR.format(ct.v)+" al año."
+      : ct ? (ct.meses===12 ? "Utilidad de los 12 meses de la tabla de Cuentas" : "Utilidad de la tabla de Cuentas anualizada: "+ct.meses+" meses con datos")+(readOnly ? "" : ". Puedes escribir encima otra cifra.") : "";
+    r.udReset.hidden = readOnly || !fija;
+    if(fija) r.udReset.textContent = "Usar la de Cuentas ("+EUR.format(ct.v)+")";
+    if(document.activeElement !== r.utilDicha){ r.utilDicha.value = dicha==null ? "" : EUR.format(dicha); r.utilDicha.classList.remove("invalid"); }
     if(d.utilReal!=null && dicha!=null){
       var du = Math.round((d.utilReal - dicha)*100)/100;
       var dupct = dicha ? " · "+new Intl.NumberFormat("es-ES",{maximumFractionDigits:1}).format(Math.abs(du/dicha*100))+" %" : "";
@@ -1370,7 +1389,7 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     function addTot(k, v){ if(v!=null){ tot[k] += v; has[k] = true; } }
     ids.forEach(function(id){
       var d = state[id], st = status(d), tr = el("tr"); if(d.caido) tr.classList.add("is-caido");
-      var dicha = utilDichaEff(d), fromCt = !!ctUtilAnual(d);
+      var dicha = utilDichaEff(d), fromCt = !!ctUtilAnual(d) && !(d.utilDichaFija && d.utilDicha!=null);
       // Cierre
       var td0 = el("td"), go = el("button","cf-go"); go.type = "button";
       go.append(document.createTextNode("C"+d.n+" "), el("small",null, d.salon ? "· "+d.salon : "· sin nombre"));
@@ -1745,8 +1764,11 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     var u = ctAnnual(res).util;
     return {v: meses===12 ? u : r2(u/meses*12), meses: meses};
   }
-  /* «Utilidad dicha»: la de Cuentas cuando hay datos; si no, la que se haya escrito a mano en la tarjeta. */
-  function utilDichaEff(d){ var u = ctUtilAnual(d); return u ? u.v : d.utilDicha; }
+  /* «Utilidad dicha»: la escrita a mano si se fijó en la tarjeta; si no, la de Cuentas; si Cuentas está vacía, la escrita a mano. */
+  function utilDichaEff(d){
+    if(d.utilDichaFija && d.utilDicha!=null) return d.utilDicha;
+    var u = ctUtilAnual(d); return u ? u.v : d.utilDicha;
+  }
   /* ROI calculados (ya no se escriben a mano):
      ROI real = utilidad real ÷ traspaso real · ROI de ellos = utilidad dicha ÷ traspaso pedido */
   function roiRealEff(d){ return d.utilReal!=null && d.real ? Math.round(d.utilReal/d.real*10000)/100 : null; }
@@ -1902,7 +1924,8 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     if(base){
       var roi = anual/base*100;
       tile("ROI de ellos", new Intl.NumberFormat("es-ES",{maximumFractionDigits:1}).format(roi)+" %",
-           "Utilidad "+(meses===12 ? "anual" : "anualizada ("+meses+" m)")+" ÷ "+baseTxt+" "+EUR.format(base), roi<0 ? "neg" : null);
+           (d.utilDichaFija && d.utilDicha!=null) ? "Con esta tabla. En Cierres se usa la utilidad dicha escrita a mano ("+EUR.format(d.utilDicha)+")"
+             : "Utilidad "+(meses===12 ? "anual" : "anualizada ("+meses+" m)")+" ÷ "+baseTxt+" "+EUR.format(base), roi<0 ? "neg" : null);
     } else {
       tile("ROI de ellos", "–", "Falta el traspaso pedido en la pestaña Cierres");
     }
