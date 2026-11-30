@@ -134,6 +134,8 @@ button,input{font:inherit;color:inherit}
 
 .prices{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px}
 .rois{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px}
+.rois .field{justify-content:flex-end}
+.money.from-ct{background:var(--accent-soft);border-style:dashed;cursor:default}
 .cf-bar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 12px;margin:0 0 16px;padding:12px 14px;background:var(--surface);border:1px solid var(--line);border-radius:14px}
 .cf-bar .field{min-width:0}
 .cf-bar select.inp{min-width:170px}
@@ -1076,17 +1078,19 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     function utilField(key, label){
       var f = el("div","field"), lab = el("label",null,label), inp = el("input","money");
       inp.type="text"; inp.inputMode="decimal"; inp.id=key+"-"+id; lab.htmlFor=inp.id; inp.placeholder="€ al año"; inp.autocomplete="off";
-      inp.addEventListener("focus", function(){ if(readOnly) return; var v=state[id][key]; inp.value = v==null ? "" : String(v).replace(".",","); inp.select(); });
+      inp.addEventListener("focus", function(){ if(readOnly || inp.readOnly) return; var v=state[id][key]; inp.value = v==null ? "" : String(v).replace(".",","); inp.select(); });
       inp.addEventListener("input", function(){
+        if(inp.readOnly) return;
         var r = parseEuroSigned(inp.value); inp.classList.toggle("invalid", !r.ok);
         if(r.ok){ state[id][key] = r.v; refresh(id); markDirty(); }
       });
       inp.addEventListener("blur", function(){
+        if(inp.readOnly) return;
         var r = parseEuroSigned(inp.value); inp.classList.toggle("invalid", !r.ok);
         if(r.ok) inp.value = r.v==null ? "" : EUR.format(r.v);
         flushSoon(); cfReorderSoon(key);
       });
-      f.append(lab, inp); return {f:f, inp:inp};
+      f.append(lab, inp); return {f:f, inp:inp, lab:lab};
     }
     var ur = utilField("utilReal","Utilidad real"), ud = utilField("utilDicha","Utilidad dicha");
     var udiff = el("div","diff"), udiffL = el("span"), udiffV = el("strong"); udiff.append(udiffL, udiffV);
@@ -1154,7 +1158,7 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     c.append(head, salon, drop, prog, prices, rois, utils, ol, foot);
     return {el:c, eyebrow:eyebrow, pill:pill, salon:salon, segs:segEls, plbl:plbl, pedido:mp.inp, real:mr.inp, diff:diff, diffL:diffL, diffV:diffV,
             roiReal:rr.inp, roiEllos:re.inp, rdiff:rdiff, rdiffL:rdiffL, rdiffV:rdiffV,
-            utilReal:ur.inp, utilDicha:ud.inp, udiff:udiff, udiffL:udiffL, udiffV:udiffV, stages:stageRefs, next:next, del:del,
+            utilReal:ur.inp, utilDicha:ud.inp, utilDichaLab:ud.lab, udiff:udiff, udiffL:udiffL, udiffV:udiffV, stages:stageRefs, next:next, del:del,
             drop:drop, dropH:dropH, motivo:motivo, dfecha:dfecha, dConfirm:dConfirm, dCancel:dCancel, dReact:dReact, dropBtn:dropBtn, dropErr:dropErr, isDropOpen:function(){ return dropOpen; }};
   }
 
@@ -1196,15 +1200,7 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
       else if(dp<0){ r.rdiff.dataset.st="bad"; r.rdiffL.textContent="ROI real por debajo del suyo"; r.rdiffV.textContent = "−"+dpt+" puntos"; }
       else { r.rdiff.dataset.st=""; r.rdiffL.textContent="Diferencia de ROI"; r.rdiffV.textContent="Igual"; }
     } else { r.rdiff.dataset.st=""; r.rdiffL.textContent="Diferencia de ROI"; r.rdiffV.textContent = d.roiReal==null && d.roiEllos==null ? "Sin ROI todavía" : d.roiReal==null ? "Falta ROI real" : "Falta ROI de ellos"; }
-    if(document.activeElement !== r.utilReal){ r.utilReal.value = d.utilReal==null ? "" : EUR.format(d.utilReal); r.utilReal.classList.remove("invalid"); }
-    if(document.activeElement !== r.utilDicha){ r.utilDicha.value = d.utilDicha==null ? "" : EUR.format(d.utilDicha); r.utilDicha.classList.remove("invalid"); }
-    if(d.utilReal!=null && d.utilDicha!=null){
-      var du = Math.round((d.utilReal - d.utilDicha)*100)/100;
-      var dupct = d.utilDicha ? " · "+new Intl.NumberFormat("es-ES",{maximumFractionDigits:1}).format(Math.abs(du/d.utilDicha*100))+" %" : "";
-      if(du>0){ r.udiff.dataset.st="ok"; r.udiffL.textContent="Real por encima de lo dicho"; r.udiffV.textContent = "+"+EUR.format(du)+dupct; }
-      else if(du<0){ r.udiff.dataset.st="bad"; r.udiffL.textContent="Real por debajo de lo dicho"; r.udiffV.textContent = "−"+EUR.format(-du)+dupct; }
-      else { r.udiff.dataset.st=""; r.udiffL.textContent="Diferencia de utilidad"; r.udiffV.textContent="Igual"; }
-    } else { r.udiff.dataset.st=""; r.udiffL.textContent="Diferencia de utilidad"; r.udiffV.textContent = d.utilReal==null && d.utilDicha==null ? "Sin utilidad todavía" : d.utilReal==null ? "Falta utilidad real" : "Falta utilidad dicha"; }
+    utilUI(id);
     ETAPAS.forEach(function(s,i){
       var e = d[s.k], sr = r.stages[i];
       sr.chk.checked = e.hecho; sr.chk.disabled = readOnly;
@@ -1230,7 +1226,7 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     r.dReact.hidden = !cai || readOnly;
     r.dropBtn.hidden = readOnly || !!cai || open;
     if(!open) r.dropErr.textContent = "";
-    r.salon.readOnly = readOnly; r.pedido.readOnly = readOnly; r.real.readOnly = readOnly; r.roiReal.readOnly = readOnly; r.roiEllos.readOnly = readOnly; r.utilReal.readOnly = readOnly; r.utilDicha.readOnly = readOnly;
+    r.salon.readOnly = readOnly; r.pedido.readOnly = readOnly; r.real.readOnly = readOnly; r.roiReal.readOnly = readOnly; r.roiEllos.readOnly = readOnly; r.utilReal.readOnly = readOnly;
     if(readOnly && !d.salon) r.salon.placeholder = "Salón sin nombre";
     r.del.hidden = readOnly;
     r.next.textContent = "";
@@ -1243,6 +1239,25 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     renderSummary();
   }
 
+  /* Parte de utilidad de la tarjeta. Se llama también al cambiar la tabla de Cuentas. */
+  function utilUI(id){
+    var d = state[id], r = cards[id]; if(!d || !r) return;
+    var ct = ctUtilAnual(d), dicha = ct ? ct.v : d.utilDicha;
+    if(document.activeElement !== r.utilReal){ r.utilReal.value = d.utilReal==null ? "" : EUR.format(d.utilReal); r.utilReal.classList.remove("invalid"); }
+    r.utilDicha.readOnly = readOnly || !!ct;
+    r.utilDicha.classList.toggle("from-ct", !!ct);
+    r.utilDichaLab.textContent = ct ? "Utilidad dicha (Cuentas"+(ct.meses<12 ? ", "+ct.meses+" m" : "")+")" : "Utilidad dicha";
+    r.utilDicha.title = ct ? (ct.meses===12 ? "Utilidad de los 12 meses de la tabla de Cuentas" : "Utilidad de la tabla de Cuentas anualizada: "+ct.meses+" meses con datos") : "";
+    if(ct || document.activeElement !== r.utilDicha){ r.utilDicha.value = dicha==null ? "" : EUR.format(dicha); r.utilDicha.classList.remove("invalid"); }
+    if(d.utilReal!=null && dicha!=null){
+      var du = Math.round((d.utilReal - dicha)*100)/100;
+      var dupct = dicha ? " · "+new Intl.NumberFormat("es-ES",{maximumFractionDigits:1}).format(Math.abs(du/dicha*100))+" %" : "";
+      if(du>0){ r.udiff.dataset.st="ok"; r.udiffL.textContent="Real por encima de lo dicho"; r.udiffV.textContent = "+"+EUR.format(du)+dupct; }
+      else if(du<0){ r.udiff.dataset.st="bad"; r.udiffL.textContent="Real por debajo de lo dicho"; r.udiffV.textContent = "−"+EUR.format(-du)+dupct; }
+      else { r.udiff.dataset.st=""; r.udiffL.textContent="Diferencia de utilidad"; r.udiffV.textContent="Igual"; }
+    } else { r.udiff.dataset.st=""; r.udiffL.textContent="Diferencia de utilidad"; r.udiffV.textContent = d.utilReal==null && dicha==null ? "Sin utilidad todavía" : d.utilReal==null ? "Falta utilidad real" : "Falta utilidad dicha"; }
+  }
+
   function sortedIds(){ return Object.keys(state).sort(function(a,b){ return (state[a].n - state[b].n) || (a<b?-1:1); }); }
 
   /* Orden y filtro de la pestaña Cierres (solo para quien está mirando; no se guarda en los datos) */
@@ -1253,7 +1268,7 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
   function cfOrder(){
     var ids = sortedIds(), k = cf.sort, mul = cf.dir==="desc" ? -1 : 1;
     if(k!=="n") ids.sort(function(a,b){
-      var va = state[a][k], vb = state[b][k];
+      var va = cfVal(a,k), vb = cfVal(b,k);
       if(va==null && vb==null) return state[a].n - state[b].n;
       if(va==null) return 1; if(vb==null) return -1;          // sin dato, siempre al final
       return ((va - vb)*mul) || (state[a].n - state[b].n);
@@ -1261,11 +1276,12 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     else if(mul<0) ids.reverse();
     return ids.sort(function(a,b){ return (state[a].caido?1:0) - (state[b].caido?1:0); });   // estable: caídos al final
   }
+  function cfVal(id, k){ return k==="utilDicha" ? utilDichaEff(state[id]) : state[id][k]; }
   function cfVisible(id){
     if(!cf.field) return true;
     var lo = cfParse(cf.field, cf.min), hi = cfParse(cf.field, cf.max);
     if((!lo.ok || lo.v==null) && (!hi.ok || hi.v==null)) return true;
-    var v = state[id][cf.field];
+    var v = cfVal(id, cf.field);
     if(v==null) return false;
     if(lo.ok && lo.v!=null && v < lo.v) return false;
     if(hi.ok && hi.v!=null && v > hi.v) return false;
@@ -1520,6 +1536,7 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
       $("view-"+v).hidden = !on;
     });
     if(!fromHash){ try{ history.replaceState(null,"","#"+name); }catch(e){ location.hash = name; } }
+    if(name==="cierres" && loaded && (cf.sort==="utilDicha" || cf.field==="utilDicha")) renderAll();
   }
   ["calendario","cierres","cuentas","gastos","credito","usuarios"].forEach(function(v){
     var t = $("tab-"+v);
@@ -1568,6 +1585,16 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     return {ing:ing, iva:iva, neto:neto, gas:gas, util:r2(neto-gas)};
   }
   function sum12(a){ var t=0; a.forEach(function(x){ if(x!=null) t+=x; }); return r2(t); }
+  /* Utilidad anual según la tabla de Cuentas (anualizada si hay menos de 12 meses). null si la tabla está vacía. */
+  function ctUtilAnual(d){
+    if(!d || !d.cuentas) return null;
+    var res = ctCalc(d.cuentas), meses = res.has.filter(Boolean).length;
+    if(!meses) return null;
+    var u = ctAnnual(res).util;
+    return {v: meses===12 ? u : r2(u/meses*12), meses: meses};
+  }
+  /* «Utilidad dicha»: la de Cuentas cuando hay datos; si no, la que se haya escrito a mano en la tarjeta. */
+  function utilDichaEff(d){ var u = ctUtilAnual(d); return u ? u.v : d.utilDicha; }
   function ctLabel(d){ return "Cierre "+d.n+(d.salon ? " · "+d.salon : "")+(d.caido ? " (caído)" : ""); }
 
   function renderCuentas(){
@@ -1678,6 +1705,7 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
 
   function ctUpdate(fromTyping){
     var d = state[ctSel]; if(!d || !ctBuiltKey) return;
+    utilUI(ctSel);
     var c = d.cuentas, res = ctCalc(c);
     CT_KEYS.forEach(function(k){
       ctCells[k].forEach(function(inp, j){ if(document.activeElement!==inp){ inp.value = fmt2(c.v[k][j]); inp.classList.remove("invalid"); } });
