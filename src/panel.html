@@ -1668,6 +1668,15 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     } else if(gx){
       tile("Gastos asignados", EUR.format(gx), "Sin IVA. Falta el precio del traspaso para calcular la recuperación");
     }
+    // ROI de ellos: utilidad anual de su cuenta de resultados sobre el precio que piden por el traspaso
+    var base = d.pedido!=null ? d.pedido : d.real, baseTxt = d.pedido!=null ? "pedido" : "real";
+    if(base){
+      var roi = anual/base*100;
+      tile("ROI de ellos", new Intl.NumberFormat("es-ES",{maximumFractionDigits:1}).format(roi)+" %",
+           "Utilidad "+(meses===12 ? "anual" : "anualizada ("+meses+" m)")+" ÷ "+baseTxt+" "+EUR.format(base), roi<0 ? "neg" : null);
+    } else {
+      tile("ROI de ellos", "–", "Falta el precio del traspaso en la pestaña Cierres");
+    }
   }
 
   function ctIvaUI(c){
