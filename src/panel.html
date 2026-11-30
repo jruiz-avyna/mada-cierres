@@ -58,7 +58,7 @@ button,input{font:inherit;color:inherit}
 .top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 20px}
 .top h1{font-family:var(--font-display);font-weight:700;font-size:28px;line-height:1.1;margin:0;letter-spacing:-.01em;text-wrap:balance}
 .top p{margin:4px 0 0;color:var(--muted);font-size:14px}
-.top-actions{display:flex;align-items:center;gap:12px}
+.top-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;min-width:0}
 .save-state{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:6px}
 .save-state .dot{width:7px;height:7px;border-radius:50%;background:var(--ok)}
 .save-state[data-s="saving"] .dot{background:var(--warn)}
@@ -151,7 +151,7 @@ button,input{font:inherit;color:inherit}
 .money:focus{border-color:var(--accent);outline:none;background:var(--surface)}
 .money.invalid{border-color:var(--bad)}
 .diff{grid-column:1/-1;display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:14px;padding:7px 10px;border-radius:9px;background:var(--neutral-soft);color:var(--muted)}
-.diff strong{font-variant-numeric:tabular-nums;color:var(--ink)}
+.diff strong{font-variant-numeric:tabular-nums;color:var(--ink);white-space:nowrap;text-align:right}
 .diff[data-st="ok"]{background:var(--ok-soft)}
 .diff[data-st="ok"] strong{color:var(--ok)}
 .diff[data-st="bad"]{background:var(--bad-soft)}
@@ -280,7 +280,8 @@ button,input{font:inherit;color:inherit}
 [hidden]{display:none !important}
 
 /* Session chip */
-.who{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.who{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:13px;color:var(--muted);min-width:0}
+.who b{overflow-wrap:anywhere}
 .who b{color:var(--ink);font-weight:600}
 .role{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;border-radius:999px;padding:2px 8px;background:var(--accent-soft);color:var(--accent)}
 .is-saving #app{pointer-events:none}
@@ -530,6 +531,8 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
           <option value="real">Traspaso real</option>
           <option value="roiReal">ROI real</option>
           <option value="roiEllos">ROI de ellos</option>
+          <option value="utilReal">Utilidad real</option>
+          <option value="utilDicha">Utilidad dicha</option>
         </select></div>
       <button class="btn btn-ghost cf-dir" id="cfDir" type="button">Menor a mayor ↑</button>
       <span class="cf-sep" aria-hidden="true"></span>
@@ -540,6 +543,8 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
           <option value="real">Traspaso real</option>
           <option value="roiReal">ROI real</option>
           <option value="roiEllos">ROI de ellos</option>
+          <option value="utilReal">Utilidad real</option>
+          <option value="utilDicha">Utilidad dicha</option>
         </select></div>
       <div class="field cf-range"><label for="cfMin">Desde</label><input class="inp money" id="cfMin" type="text" inputmode="decimal" autocomplete="off" disabled></div>
       <div class="field cf-range"><label for="cfMax">Hasta</label><input class="inp money" id="cfMax" type="text" inputmode="decimal" autocomplete="off" disabled></div>
@@ -818,7 +823,7 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     });
     return c;
   }
-  function blank(n){ var d={n:n,salon:"",pedido:null,real:null,roiReal:null,roiEllos:null}; ETAPAS.forEach(function(s){ d[s.k]={hecho:false,fecha:""}; }); d.cuentas=blankCuentas(); d.caido=null; return d; }
+  function blank(n){ var d={n:n,salon:"",pedido:null,real:null,roiReal:null,roiEllos:null,utilReal:null,utilDicha:null}; ETAPAS.forEach(function(s){ d[s.k]={hecho:false,fecha:""}; }); d.cuentas=blankCuentas(); d.caido=null; return d; }
   function norm(raw, id){
     var d = blank(Number(raw && raw.n) || Number(String(id).replace(/\D/g,"")) || 0);
     if(!raw) return d;
@@ -827,6 +832,8 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     d.real = typeof raw.real==="number" && isFinite(raw.real) ? raw.real : null;
     d.roiReal = typeof raw.roiReal==="number" && isFinite(raw.roiReal) ? raw.roiReal : null;
     d.roiEllos = typeof raw.roiEllos==="number" && isFinite(raw.roiEllos) ? raw.roiEllos : null;
+    d.utilReal = typeof raw.utilReal==="number" && isFinite(raw.utilReal) ? raw.utilReal : null;
+    d.utilDicha = typeof raw.utilDicha==="number" && isFinite(raw.utilDicha) ? raw.utilDicha : null;
     ETAPAS.forEach(function(s){
       var e = raw[s.k] || {};
       d[s.k] = {hecho: e.hecho===true, fecha: (typeof e.fecha==="string" && /^\d{4}-\d{2}-\d{2}$/.test(e.fecha)) ? e.fecha : ""};
@@ -850,6 +857,13 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     s = s.replace(/\./g,"").replace(",",".");
     var v = Number(s);
     return isFinite(v) && v>=0 ? {ok:true,v:Math.round(v*100)/100} : {ok:false};
+  }
+  function parseEuroSigned(s){
+    s = String(s||"").replace(/[€\s\u00a0]/g,"").replace(/[−–]/g,"-");
+    if(!s) return {ok:true,v:null};
+    s = s.replace(/\./g,"").replace(",",".");
+    var v = Number(s);
+    return isFinite(v) && Math.abs(v) < 1e10 ? {ok:true,v:Math.round(v*100)/100} : {ok:false};
   }
   function parsePct(s){
     s = String(s||"").replace(/[%\s\u00a0]/g,"");
@@ -1058,6 +1072,26 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     var rdiff = el("div","diff"), rdiffL = el("span"), rdiffV = el("strong"); rdiff.append(rdiffL, rdiffV);
     rois.append(rr.f, re.f, rdiff);
 
+    var utils = el("div","rois");
+    function utilField(key, label){
+      var f = el("div","field"), lab = el("label",null,label), inp = el("input","money");
+      inp.type="text"; inp.inputMode="decimal"; inp.id=key+"-"+id; lab.htmlFor=inp.id; inp.placeholder="€ al año"; inp.autocomplete="off";
+      inp.addEventListener("focus", function(){ if(readOnly) return; var v=state[id][key]; inp.value = v==null ? "" : String(v).replace(".",","); inp.select(); });
+      inp.addEventListener("input", function(){
+        var r = parseEuroSigned(inp.value); inp.classList.toggle("invalid", !r.ok);
+        if(r.ok){ state[id][key] = r.v; refresh(id); markDirty(); }
+      });
+      inp.addEventListener("blur", function(){
+        var r = parseEuroSigned(inp.value); inp.classList.toggle("invalid", !r.ok);
+        if(r.ok) inp.value = r.v==null ? "" : EUR.format(r.v);
+        flushSoon(); cfReorderSoon(key);
+      });
+      f.append(lab, inp); return {f:f, inp:inp};
+    }
+    var ur = utilField("utilReal","Utilidad real"), ud = utilField("utilDicha","Utilidad dicha");
+    var udiff = el("div","diff"), udiffL = el("span"), udiffV = el("strong"); udiff.append(udiffL, udiffV);
+    utils.append(ur.f, ud.f, udiff);
+
     var ol = el("ol","stages"), stageRefs = [];
     ETAPAS.forEach(function(s, i){
       var li = el("li","stage");
@@ -1117,9 +1151,10 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     del.addEventListener("click", function(){ askDelete(id, delWrap, del); });
     delWrap.append(dropBtn, del); foot.append(next, delWrap);
 
-    c.append(head, salon, drop, prog, prices, rois, ol, foot);
+    c.append(head, salon, drop, prog, prices, rois, utils, ol, foot);
     return {el:c, eyebrow:eyebrow, pill:pill, salon:salon, segs:segEls, plbl:plbl, pedido:mp.inp, real:mr.inp, diff:diff, diffL:diffL, diffV:diffV,
-            roiReal:rr.inp, roiEllos:re.inp, rdiff:rdiff, rdiffL:rdiffL, rdiffV:rdiffV, stages:stageRefs, next:next, del:del,
+            roiReal:rr.inp, roiEllos:re.inp, rdiff:rdiff, rdiffL:rdiffL, rdiffV:rdiffV,
+            utilReal:ur.inp, utilDicha:ud.inp, udiff:udiff, udiffL:udiffL, udiffV:udiffV, stages:stageRefs, next:next, del:del,
             drop:drop, dropH:dropH, motivo:motivo, dfecha:dfecha, dConfirm:dConfirm, dCancel:dCancel, dReact:dReact, dropBtn:dropBtn, dropErr:dropErr, isDropOpen:function(){ return dropOpen; }};
   }
 
@@ -1161,6 +1196,15 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
       else if(dp<0){ r.rdiff.dataset.st="bad"; r.rdiffL.textContent="ROI real por debajo del suyo"; r.rdiffV.textContent = "−"+dpt+" puntos"; }
       else { r.rdiff.dataset.st=""; r.rdiffL.textContent="Diferencia de ROI"; r.rdiffV.textContent="Igual"; }
     } else { r.rdiff.dataset.st=""; r.rdiffL.textContent="Diferencia de ROI"; r.rdiffV.textContent = d.roiReal==null && d.roiEllos==null ? "Sin ROI todavía" : d.roiReal==null ? "Falta ROI real" : "Falta ROI de ellos"; }
+    if(document.activeElement !== r.utilReal){ r.utilReal.value = d.utilReal==null ? "" : EUR.format(d.utilReal); r.utilReal.classList.remove("invalid"); }
+    if(document.activeElement !== r.utilDicha){ r.utilDicha.value = d.utilDicha==null ? "" : EUR.format(d.utilDicha); r.utilDicha.classList.remove("invalid"); }
+    if(d.utilReal!=null && d.utilDicha!=null){
+      var du = Math.round((d.utilReal - d.utilDicha)*100)/100;
+      var dupct = d.utilDicha ? " · "+new Intl.NumberFormat("es-ES",{maximumFractionDigits:1}).format(Math.abs(du/d.utilDicha*100))+" %" : "";
+      if(du>0){ r.udiff.dataset.st="ok"; r.udiffL.textContent="Real por encima de lo dicho"; r.udiffV.textContent = "+"+EUR.format(du)+dupct; }
+      else if(du<0){ r.udiff.dataset.st="bad"; r.udiffL.textContent="Real por debajo de lo dicho"; r.udiffV.textContent = "−"+EUR.format(-du)+dupct; }
+      else { r.udiff.dataset.st=""; r.udiffL.textContent="Diferencia de utilidad"; r.udiffV.textContent="Igual"; }
+    } else { r.udiff.dataset.st=""; r.udiffL.textContent="Diferencia de utilidad"; r.udiffV.textContent = d.utilReal==null && d.utilDicha==null ? "Sin utilidad todavía" : d.utilReal==null ? "Falta utilidad real" : "Falta utilidad dicha"; }
     ETAPAS.forEach(function(s,i){
       var e = d[s.k], sr = r.stages[i];
       sr.chk.checked = e.hecho; sr.chk.disabled = readOnly;
@@ -1186,7 +1230,7 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     r.dReact.hidden = !cai || readOnly;
     r.dropBtn.hidden = readOnly || !!cai || open;
     if(!open) r.dropErr.textContent = "";
-    r.salon.readOnly = readOnly; r.pedido.readOnly = readOnly; r.real.readOnly = readOnly; r.roiReal.readOnly = readOnly; r.roiEllos.readOnly = readOnly;
+    r.salon.readOnly = readOnly; r.pedido.readOnly = readOnly; r.real.readOnly = readOnly; r.roiReal.readOnly = readOnly; r.roiEllos.readOnly = readOnly; r.utilReal.readOnly = readOnly; r.utilDicha.readOnly = readOnly;
     if(readOnly && !d.salon) r.salon.placeholder = "Salón sin nombre";
     r.del.hidden = readOnly;
     r.next.textContent = "";
@@ -1204,7 +1248,8 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
   /* Orden y filtro de la pestaña Cierres (solo para quien está mirando; no se guarda en los datos) */
   var cf = {sort:"n", dir:"asc", field:"", min:"", max:""};
   var CF_PCT = {roiReal:1, roiEllos:1};
-  function cfParse(key, txt){ return CF_PCT[key] ? parsePct(txt) : parseEuro(txt); }
+  var CF_SIGNED = {utilReal:1, utilDicha:1};
+  function cfParse(key, txt){ return CF_PCT[key] ? parsePct(txt) : CF_SIGNED[key] ? parseEuroSigned(txt) : parseEuro(txt); }
   function cfOrder(){
     var ids = sortedIds(), k = cf.sort, mul = cf.dir==="desc" ? -1 : 1;
     if(k!=="n") ids.sort(function(a,b){
@@ -2747,7 +2792,7 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
       if(ui.gd) gRestoreDraft(ui.gd);
       if(ui.cd) crPendingDraft = ui.cd;
       if(ui.cf && typeof ui.cf==="object"){
-        var okK = ["n","pedido","real","roiReal","roiEllos"];
+        var okK = ["n","pedido","real","roiReal","roiEllos","utilReal","utilDicha"];
         if(okK.indexOf(ui.cf.sort)>=0) cf.sort = ui.cf.sort;
         if(ui.cf.dir==="asc" || ui.cf.dir==="desc") cf.dir = ui.cf.dir;
         if(ui.cf.field==="" || okK.indexOf(ui.cf.field)>0) cf.field = ui.cf.field;
