@@ -133,6 +133,18 @@ button,input{font:inherit;color:inherit}
 .progress .lbl{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 
 .prices{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px}
+.rois{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px}
+.cf-bar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 12px;margin:0 0 16px;padding:12px 14px;background:var(--surface);border:1px solid var(--line);border-radius:14px}
+.cf-bar .field{min-width:0}
+.cf-bar select.inp{min-width:170px}
+.cf-range .inp{width:130px}
+.cf-bar .inp:disabled{opacity:.55}
+.cf-bar .inp,.cf-bar .btn{height:40px;padding-top:0;padding-bottom:0;box-sizing:border-box}
+.cf-dir{white-space:nowrap}
+.cf-sep{width:1px;align-self:stretch;background:var(--line);margin:2px 4px}
+.cf-count{margin:0 0 8px auto;font-size:13px;font-weight:600;color:var(--muted)}
+.cf-count:empty{display:none}
+@media(max-width:600px){.cf-sep{display:none}.cf-bar select.inp{min-width:0;width:100%}.cf-bar .field{flex:1 1 140px}.cf-range .inp{width:100%}.cf-count{margin-left:0}}
 .field{display:flex;flex-direction:column;gap:3px}
 .field label{font-size:12px;font-weight:600;color:var(--muted)}
 .money{width:100%;border:1px solid var(--line);border-radius:9px;background:var(--bg);padding:7px 10px;font-weight:600;font-variant-numeric:tabular-nums;text-align:right}
@@ -510,6 +522,30 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
   </section>
 
   <section id="view-cierres" role="tabpanel" aria-labelledby="tab-cierres" hidden>
+    <div class="cf-bar" id="cfBar" role="group" aria-label="Ordenar y filtrar cierres">
+      <div class="field"><label for="cfSort">Ordenar por</label>
+        <select class="inp" id="cfSort">
+          <option value="n">Nº de cierre</option>
+          <option value="pedido">Traspaso pedido</option>
+          <option value="real">Traspaso real</option>
+          <option value="roiReal">ROI real</option>
+          <option value="roiEllos">ROI de ellos</option>
+        </select></div>
+      <button class="btn btn-ghost cf-dir" id="cfDir" type="button">Menor a mayor ↑</button>
+      <span class="cf-sep" aria-hidden="true"></span>
+      <div class="field"><label for="cfField">Filtrar por</label>
+        <select class="inp" id="cfField">
+          <option value="">Sin filtro</option>
+          <option value="pedido">Traspaso pedido</option>
+          <option value="real">Traspaso real</option>
+          <option value="roiReal">ROI real</option>
+          <option value="roiEllos">ROI de ellos</option>
+        </select></div>
+      <div class="field cf-range"><label for="cfMin">Desde</label><input class="inp money" id="cfMin" type="text" inputmode="decimal" autocomplete="off" disabled></div>
+      <div class="field cf-range"><label for="cfMax">Hasta</label><input class="inp money" id="cfMax" type="text" inputmode="decimal" autocomplete="off" disabled></div>
+      <button class="btn btn-ghost" id="cfClear" type="button" hidden>Quitar filtro</button>
+      <p class="cf-count" id="cfCount" role="status"></p>
+    </div>
     <div class="grid" id="grid" aria-label="Cierres"></div>
   </section>
 
@@ -772,13 +808,15 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     });
     return c;
   }
-  function blank(n){ var d={n:n,salon:"",pedido:null,real:null}; ETAPAS.forEach(function(s){ d[s.k]={hecho:false,fecha:""}; }); d.cuentas=blankCuentas(); d.caido=null; return d; }
+  function blank(n){ var d={n:n,salon:"",pedido:null,real:null,roiReal:null,roiEllos:null}; ETAPAS.forEach(function(s){ d[s.k]={hecho:false,fecha:""}; }); d.cuentas=blankCuentas(); d.caido=null; return d; }
   function norm(raw, id){
     var d = blank(Number(raw && raw.n) || Number(String(id).replace(/\D/g,"")) || 0);
     if(!raw) return d;
     d.salon = typeof raw.salon==="string" ? raw.salon : "";
     d.pedido = typeof raw.pedido==="number" && isFinite(raw.pedido) ? raw.pedido : null;
     d.real = typeof raw.real==="number" && isFinite(raw.real) ? raw.real : null;
+    d.roiReal = typeof raw.roiReal==="number" && isFinite(raw.roiReal) ? raw.roiReal : null;
+    d.roiEllos = typeof raw.roiEllos==="number" && isFinite(raw.roiEllos) ? raw.roiEllos : null;
     ETAPAS.forEach(function(s){
       var e = raw[s.k] || {};
       d[s.k] = {hecho: e.hecho===true, fecha: (typeof e.fecha==="string" && /^\d{4}-\d{2}-\d{2}$/.test(e.fecha)) ? e.fecha : ""};
@@ -803,6 +841,14 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     var v = Number(s);
     return isFinite(v) && v>=0 ? {ok:true,v:Math.round(v*100)/100} : {ok:false};
   }
+  function parsePct(s){
+    s = String(s||"").replace(/[%\s\u00a0]/g,"");
+    if(!s) return {ok:true,v:null};
+    s = s.replace(",",".");
+    var v = Number(s);
+    return isFinite(v) && v>-1000 && v<100000 ? {ok:true,v:Math.round(v*100)/100} : {ok:false};
+  }
+  function fmtPct(v){ return v==null ? "" : new Intl.NumberFormat("es-ES",{maximumFractionDigits:2}).format(v)+" %"; }
   function dateChip(stage){
     if(stage.hecho) return {st:"ok", t:"Hecha"};
     if(!stage.fecha) return {st:"neutral", t:"Sin fecha límite"};
@@ -902,7 +948,7 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     var a = document.activeElement, sc = $("ctScroll");
     return {view:currentView, sel:cal.sel, y:cal.y, m:cal.m, scroll:window.scrollY, ct:ctSel,
             ctx: sc ? sc.scrollLeft : 0, focus: (a && a.id && /^(ct-|mes-|g-|gf|cr-)/.test(a.id)) ? a.id : null,
-            gf: gFilter, gd: gDraft(), cd: crDraft(), co: crOpen};
+            gf: gFilter, gd: gDraft(), cd: crDraft(), co: crOpen, cf: cf};
   }
   function doSave(){
     if(saving || readOnly) return Promise.resolve(false);
@@ -969,13 +1015,33 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
       inp.addEventListener("blur", function(){
         var r = parseEuro(inp.value); inp.classList.toggle("invalid", !r.ok);
         if(r.ok) inp.value = r.v==null ? "" : EUR.format(r.v);
-        flushSoon();
+        flushSoon(); cfReorderSoon(key);
       });
       f.append(lab, inp); return {f:f, inp:inp};
     }
     var mp = moneyField("pedido","Traspaso pedido"), mr = moneyField("real","Traspaso real");
     var diff = el("div","diff"), diffL = el("span"), diffV = el("strong"); diff.append(diffL, diffV);
     prices.append(mp.f, mr.f, diff);
+
+    var rois = el("div","rois");
+    function pctField(key, label){
+      var f = el("div","field"), lab = el("label",null,label), inp = el("input","money");
+      inp.type="text"; inp.inputMode="decimal"; inp.id=key+"-"+id; lab.htmlFor=inp.id; inp.placeholder="0 %"; inp.autocomplete="off";
+      inp.addEventListener("focus", function(){ if(readOnly) return; var v=state[id][key]; inp.value = v==null ? "" : String(v).replace(".",","); inp.select(); });
+      inp.addEventListener("input", function(){
+        var r = parsePct(inp.value); inp.classList.toggle("invalid", !r.ok);
+        if(r.ok){ state[id][key] = r.v; refresh(id); markDirty(); }
+      });
+      inp.addEventListener("blur", function(){
+        var r = parsePct(inp.value); inp.classList.toggle("invalid", !r.ok);
+        if(r.ok) inp.value = fmtPct(r.v);
+        flushSoon(); cfReorderSoon(key);
+      });
+      f.append(lab, inp); return {f:f, inp:inp};
+    }
+    var rr = pctField("roiReal","ROI real"), re = pctField("roiEllos","ROI de ellos");
+    var rdiff = el("div","diff"), rdiffL = el("span"), rdiffV = el("strong"); rdiff.append(rdiffL, rdiffV);
+    rois.append(rr.f, re.f, rdiff);
 
     var ol = el("ol","stages"), stageRefs = [];
     ETAPAS.forEach(function(s, i){
@@ -1036,8 +1102,9 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     del.addEventListener("click", function(){ askDelete(id, delWrap, del); });
     delWrap.append(dropBtn, del); foot.append(next, delWrap);
 
-    c.append(head, salon, drop, prog, prices, ol, foot);
-    return {el:c, eyebrow:eyebrow, pill:pill, salon:salon, segs:segEls, plbl:plbl, pedido:mp.inp, real:mr.inp, diff:diff, diffL:diffL, diffV:diffV, stages:stageRefs, next:next, del:del,
+    c.append(head, salon, drop, prog, prices, rois, ol, foot);
+    return {el:c, eyebrow:eyebrow, pill:pill, salon:salon, segs:segEls, plbl:plbl, pedido:mp.inp, real:mr.inp, diff:diff, diffL:diffL, diffV:diffV,
+            roiReal:rr.inp, roiEllos:re.inp, rdiff:rdiff, rdiffL:rdiffL, rdiffV:rdiffV, stages:stageRefs, next:next, del:del,
             drop:drop, dropH:dropH, motivo:motivo, dfecha:dfecha, dConfirm:dConfirm, dCancel:dCancel, dReact:dReact, dropBtn:dropBtn, dropErr:dropErr, isDropOpen:function(){ return dropOpen; }};
   }
 
@@ -1071,6 +1138,14 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
       else if(diff<0){ r.diff.dataset.st="bad"; r.diffL.textContent="Por encima de lo pedido"; r.diffV.textContent = EUR.format(-diff)+" · "+String(-pct).replace(".",",")+" %"; }
       else { r.diff.dataset.st=""; r.diffL.textContent="Diferencia"; r.diffV.textContent="Sin descuento"; }
     } else { r.diff.dataset.st=""; r.diffL.textContent="Diferencia"; r.diffV.textContent = d.pedido==null ? "Falta precio pedido" : "Falta precio real"; }
+    if(document.activeElement !== r.roiReal){ r.roiReal.value = fmtPct(d.roiReal); r.roiReal.classList.remove("invalid"); }
+    if(document.activeElement !== r.roiEllos){ r.roiEllos.value = fmtPct(d.roiEllos); r.roiEllos.classList.remove("invalid"); }
+    if(d.roiReal!=null && d.roiEllos!=null){
+      var dp = Math.round((d.roiReal - d.roiEllos)*100)/100, dpt = new Intl.NumberFormat("es-ES",{maximumFractionDigits:2}).format(Math.abs(dp));
+      if(dp>0){ r.rdiff.dataset.st="ok"; r.rdiffL.textContent="ROI real por encima del suyo"; r.rdiffV.textContent = "+"+dpt+" puntos"; }
+      else if(dp<0){ r.rdiff.dataset.st="bad"; r.rdiffL.textContent="ROI real por debajo del suyo"; r.rdiffV.textContent = "−"+dpt+" puntos"; }
+      else { r.rdiff.dataset.st=""; r.rdiffL.textContent="Diferencia de ROI"; r.rdiffV.textContent="Igual"; }
+    } else { r.rdiff.dataset.st=""; r.rdiffL.textContent="Diferencia de ROI"; r.rdiffV.textContent = d.roiReal==null && d.roiEllos==null ? "Sin ROI todavía" : d.roiReal==null ? "Falta ROI real" : "Falta ROI de ellos"; }
     ETAPAS.forEach(function(s,i){
       var e = d[s.k], sr = r.stages[i];
       sr.chk.checked = e.hecho; sr.chk.disabled = readOnly;
@@ -1096,7 +1171,7 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     r.dReact.hidden = !cai || readOnly;
     r.dropBtn.hidden = readOnly || !!cai || open;
     if(!open) r.dropErr.textContent = "";
-    r.salon.readOnly = readOnly; r.pedido.readOnly = readOnly; r.real.readOnly = readOnly;
+    r.salon.readOnly = readOnly; r.pedido.readOnly = readOnly; r.real.readOnly = readOnly; r.roiReal.readOnly = readOnly; r.roiEllos.readOnly = readOnly;
     if(readOnly && !d.salon) r.salon.placeholder = "Salón sin nombre";
     r.del.hidden = readOnly;
     r.next.textContent = "";
@@ -1111,18 +1186,64 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
 
   function sortedIds(){ return Object.keys(state).sort(function(a,b){ return (state[a].n - state[b].n) || (a<b?-1:1); }); }
 
+  /* Orden y filtro de la pestaña Cierres (solo para quien está mirando; no se guarda en los datos) */
+  var cf = {sort:"n", dir:"asc", field:"", min:"", max:""};
+  var CF_PCT = {roiReal:1, roiEllos:1};
+  function cfParse(key, txt){ return CF_PCT[key] ? parsePct(txt) : parseEuro(txt); }
+  function cfOrder(){
+    var ids = sortedIds(), k = cf.sort, mul = cf.dir==="desc" ? -1 : 1;
+    if(k!=="n") ids.sort(function(a,b){
+      var va = state[a][k], vb = state[b][k];
+      if(va==null && vb==null) return state[a].n - state[b].n;
+      if(va==null) return 1; if(vb==null) return -1;          // sin dato, siempre al final
+      return ((va - vb)*mul) || (state[a].n - state[b].n);
+    });
+    else if(mul<0) ids.reverse();
+    return ids.sort(function(a,b){ return (state[a].caido?1:0) - (state[b].caido?1:0); });   // estable: caídos al final
+  }
+  function cfVisible(id){
+    if(!cf.field) return true;
+    var lo = cfParse(cf.field, cf.min), hi = cfParse(cf.field, cf.max);
+    if((!lo.ok || lo.v==null) && (!hi.ok || hi.v==null)) return true;
+    var v = state[id][cf.field];
+    if(v==null) return false;
+    if(lo.ok && lo.v!=null && v < lo.v) return false;
+    if(hi.ok && hi.v!=null && v > hi.v) return false;
+    return true;
+  }
+  function cfUI(){
+    $("cfSort").value = cf.sort; $("cfField").value = cf.field;
+    $("cfDir").textContent = cf.dir==="desc" ? "Mayor a menor ↓" : "Menor a mayor ↑";
+    $("cfDir").setAttribute("aria-label", "Orden: "+(cf.dir==="desc" ? "de mayor a menor" : "de menor a mayor")+". Pulsa para invertir");
+    var pct = !!CF_PCT[cf.field], on = !!cf.field;
+    ["cfMin","cfMax"].forEach(function(f){ var i=$(f); i.disabled = !on; i.placeholder = !on ? "" : pct ? "0 %" : "0 €"; });
+    $("cfMin").classList.toggle("invalid", on && !cfParse(cf.field, cf.min).ok);
+    $("cfMax").classList.toggle("invalid", on && !cfParse(cf.field, cf.max).ok);
+    $("cfClear").hidden = !on;
+  }
+  var cfTimer = null;
+  function cfReorderSoon(key){ if(cf.sort===key || cf.field===key){ clearTimeout(cfTimer); cfTimer = setTimeout(renderAll, 0); } }
+
   function renderAll(){
     if(!loaded) return;
-    var ids = sortedIds().sort(function(a,b){ return (state[a].caido?1:0) - (state[b].caido?1:0); });
+    var ids = cfOrder();
     Object.keys(cards).forEach(function(id){ if(!state[id]){ cards[id].el.remove(); delete cards[id]; } });
     grid.querySelectorAll(".skeleton,.empty,.add-card").forEach(function(n){ n.remove(); });
+    var shown = 0;
     ids.forEach(function(id, i){
       if(!cards[id]) cards[id] = buildCard(id);
       if(grid.children[i] !== cards[id].el) grid.insertBefore(cards[id].el, grid.children[i] || null);
+      var vis = cfVisible(id); cards[id].el.hidden = !vis; if(vis) shown++;
       refresh(id);
     });
+    cfUI();
+    var filtering = ids.length && shown < ids.length;
+    $("cfCount").textContent = filtering ? "Mostrando "+shown+" de "+ids.length+" cierres" : "";
+    $("cfBar").hidden = !ids.length;
     if(!ids.length){
       grid.append(el("div","empty", readOnly ? "Todavía no hay cierres." : "Todavía no hay cierres. Añade el primero con el botón de arriba."));
+    } else if(!shown){
+      grid.append(el("div","empty", "Ningún cierre cumple el filtro. Cambia los valores de «Desde» y «Hasta» o quita el filtro."));
     }
     if(!readOnly){
       var add = el("button","add-card"); add.type="button";
@@ -1136,6 +1257,21 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     renderGastos();
     renderCredito();
   }
+
+  $("cfSort").addEventListener("change", function(){ cf.sort = this.value; cf.dir = cf.sort==="n" ? "asc" : "desc"; renderAll(); });
+  $("cfDir").addEventListener("click", function(){ cf.dir = cf.dir==="desc" ? "asc" : "desc"; renderAll(); });
+  $("cfField").addEventListener("change", function(){
+    cf.field = this.value; cf.min = ""; cf.max = ""; $("cfMin").value = ""; $("cfMax").value = ""; renderAll();
+    if(cf.field) $("cfMin").focus();
+  });
+  ["cfMin","cfMax"].forEach(function(f){
+    $(f).addEventListener("input", function(){ cf[f==="cfMin" ? "min" : "max"] = this.value; renderAll(); });
+    $(f).addEventListener("blur", function(){
+      var r = cfParse(cf.field, this.value);
+      if(r.ok && r.v!=null) this.value = CF_PCT[cf.field] ? fmtPct(r.v) : EUR.format(r.v);
+    });
+  });
+  $("cfClear").addEventListener("click", function(){ cf.field = ""; cf.min = ""; cf.max = ""; $("cfMin").value = ""; $("cfMax").value = ""; renderAll(); $("cfField").focus(); });
 
   function renderSummary(){
     var ids = sortedIds(), done=0, alert=0, real=0, pedido=0, ahorro=0, base=0, hasReal=false, hasPed=false, best=null, caidos=0;
@@ -2586,6 +2722,14 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
       if(ui.gf && typeof ui.gf==="object") gFilter = {cierre:String(ui.gf.cierre||""), cat:String(ui.gf.cat||""), estado:String(ui.gf.estado||""), q:String(ui.gf.q||"")};
       if(ui.gd) gRestoreDraft(ui.gd);
       if(ui.cd) crPendingDraft = ui.cd;
+      if(ui.cf && typeof ui.cf==="object"){
+        var okK = ["n","pedido","real","roiReal","roiEllos"];
+        if(okK.indexOf(ui.cf.sort)>=0) cf.sort = ui.cf.sort;
+        if(ui.cf.dir==="asc" || ui.cf.dir==="desc") cf.dir = ui.cf.dir;
+        if(ui.cf.field==="" || okK.indexOf(ui.cf.field)>0) cf.field = ui.cf.field;
+        if(cf.field){ cf.min = typeof ui.cf.min==="string" ? ui.cf.min.slice(0,30) : ""; cf.max = typeof ui.cf.max==="string" ? ui.cf.max.slice(0,30) : ""; }
+        $("cfMin").value = cf.min; $("cfMax").value = cf.max;
+      }
       if(ui.co && typeof ui.co==="object") Object.keys(ui.co).forEach(function(k){ if(/^\d{4}-\d{2}$/.test(k) && ui.co[k]) crOpen[k] = true; });
     }
     gResetForm();
