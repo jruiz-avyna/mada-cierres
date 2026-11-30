@@ -18,13 +18,15 @@ Publicado como artefacto de Claude: https://claude.ai/artifact/6Q6ubdoKkcAVkMa2B
 | Archivo | Qué es |
 | --- | --- |
 | `src/panel.html` | Todo el código del panel (HTML, CSS y JavaScript) en un solo archivo. **Es el único archivo que se edita.** |
-| `build.py` | Genera `dist/index.html`, la página lista para publicar. |
+| `build.py` | Genera `dist/app.js` (el código) y `dist/index.html` (la página con los datos). |
 | `dist/` | Resultado del build. No se sube al repositorio. |
 
-`src/panel.html` contiene dos marcadores que el build sustituye y que no deben borrarse ni duplicarse:
+El artefacto publicado tiene dos archivos:
 
-- `__SHELL_B64__`: una copia del propio código. El panel la usa para regenerarse cuando guarda.
-- `__VAULT_JSON__`: los datos cifrados y la lista de usuarios.
+- `app.js`: todo el código del panel (estilos, pantallas y lógica). **Es lo único que se publica al cambiar el código.**
+- `index.html`: los datos cifrados y la lista de usuarios (`<script id="vault">`), la carga de `app.js` y una copia de seguridad del código (`<script id="app-inline">`) por si `app.js` faltara. La escribe el propio panel cada vez que alguien guarda.
+
+`src/panel.html` conserva la línea `<script type="application/json" id="vault">__VAULT_JSON__</script>`: `build.py` la usa para separar el código de los datos. No la borres ni la dupliques.
 
 ## Cómo funciona el guardado
 
@@ -41,13 +43,14 @@ Publicado como artefacto de Claude: https://claude.ai/artifact/6Q6ubdoKkcAVkMa2B
 
 ## Cómo publicar una versión nueva sin perder datos
 
-Los datos viven **solo en el artefacto publicado**, no en este repositorio. Al publicar código nuevo hay que conservar el `vault` actual:
+Los datos viven **solo en el artefacto publicado** (en su `index.html`), no en este repositorio. Para publicar código nuevo:
 
-1. Copia del artefacto publicado el contenido de `<script type="application/json" id="vault">…</script>` en un archivo `vault.json`. Este archivo no se sube nunca al repositorio: está en `.gitignore`.
-2. `python3 build.py --vault vault.json`
-3. Publica `dist/index.html` en el mismo artefacto. Lo puede hacer Claude en una conversación.
+1. `python3 build.py`
+2. Publica **solo** `dist/app.js` en el mismo artefacto, como `app.js`, sin tocar `index.html` (en Claude: `publish_files` en modo `patch` con ese único archivo). Lo puede hacer Claude en una conversación.
 
-Si se publica sin `--vault`, el panel vuelve a la pantalla de "Primera vez" y se pierden los usuarios y los datos.
+No publiques nunca `dist/index.html` en el artefacto: lleva un panel vacío y se perderían los usuarios y los datos. La copia de seguridad del código que va dentro de `index.html` se actualiza sola la próxima vez que alguien guarde.
+
+Si alguna vez hace falta publicar `index.html` (por ejemplo, para recuperar el panel), hay que copiar antes el `vault` publicado en un `vault.json` (está en `.gitignore`, no se sube nunca) y generar con `python3 build.py --vault vault.json`.
 
 ## Seguridad
 

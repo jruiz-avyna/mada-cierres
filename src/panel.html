@@ -742,8 +742,18 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
 <script>
 (function(){
   "use strict";
-  /* The page rebuilds itself from this copy of its own source when it saves. */
-  var SHELL_B64 = "__SHELL_B64__";
+  /* El código vive en app.js. Al guardar, el panel publica un index.html nuevo con los datos cifrados,
+     una referencia a app.js y una copia de seguridad del código (por si app.js faltara). */
+  function appSrcOk(t){ return typeof t==="string" && t.length > 50000 && t.indexOf("__MADA_APP") >= 0 ? t : null; }
+  // Copia de seguridad en la propia página: se lee al guardar, cuando la página ya está cargada entera.
+  function appInlineCopy(){ var n = document.getElementById("app-inline"); return n ? appSrcOk(n.textContent) : null; }
+  var APP_SRC = (function(){
+    var me = window.__MADA_BOOT;
+    if(me && me.src){
+      return fetch(me.src, {cache:"no-cache"}).then(function(r){ return r.ok ? r.text() : null; }).then(appSrcOk, function(){ return null; });
+    }
+    return Promise.resolve(me ? appSrcOk(me.textContent) : null);
+  })();
   var VAULT = (function(){ try{ var v = JSON.parse(document.getElementById("vault").textContent); if(v && Array.isArray(v.users)) return v; }catch(e){} return {v:1, users:[], data:null}; })();
   var ITER = 600000;
 
@@ -905,15 +915,19 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
   }
 
   /* ---------- rebuilding the page ---------- */
-  function shellText(){ return td.decode(fromB64(SHELL_B64)); }
+  // Misma plantilla que build.py (index.html). Si cambias una, cambia la otra.
   function buildHtml(vault){
     var json = JSON.stringify(vault).replace(/</g,"\\u003c");
-    var t = shellText();
-    var P1 = "__SHELL" + "_B64__", P2 = "__VAULT" + "_JSON__";
-    var i1 = t.indexOf(P1); if(i1<0) throw new Error("plantilla");
-    t = t.slice(0,i1) + SHELL_B64 + t.slice(i1+P1.length);
-    var i2 = t.indexOf(P2); if(i2<0) throw new Error("plantilla");
-    return t.slice(0,i2) + json + t.slice(i2+P2.length);
+    return APP_SRC.then(function(src){
+      src = src || appInlineCopy();
+      if(!src) throw {code:"no_app_source"};
+      var inline = src.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--");
+      return '<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>MADA Salones · Cierres</title>\n'
+        + '<link rel="preconnect" href="https://fonts.googleapis.com">\n<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n'
+        + '<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">\n'
+        + '</head>\n<body>\n<script type="application/json" id="vault">' + json + '<\/script>\n'
+        + '<script src="app.js"><\/script>\n<script id="app-inline">\n' + inline + '\n<\/script>\n</body>\n</html>\n';
+    });
   }
 
   /* ---------- artifact capability ---------- */
@@ -957,7 +971,8 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     return artifactReady.then(function(ns){
       if(!ns) throw {code:"not_granted"};
       return encryptState().then(function(box){
-        var html = buildHtml({v:1, users:VAULT.users, data:box});
+        return buildHtml({v:1, users:VAULT.users, data:box});
+      }).then(function(html){
         saveSession(uiState());
         return ns.publish(html);
       });
@@ -2790,7 +2805,7 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
         return encryptState();
       }).then(function(box){
         saveSession({view:"calendario"});
-        return ns.publish(buildHtml({v:1, users:VAULT.users, data:box}));
+        return buildHtml({v:1, users:VAULT.users, data:box}).then(function(html){ return ns.publish(html); });
       });
     }).then(function(){
       btn.textContent = "Listo, cargando…";
