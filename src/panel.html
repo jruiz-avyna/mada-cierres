@@ -144,6 +144,36 @@ button,input{font:inherit;color:inherit}
 .cf-bar .inp,.cf-bar .btn{height:40px;padding-top:0;padding-bottom:0;box-sizing:border-box}
 .cf-dir{white-space:nowrap}
 .cf-sep{width:1px;align-self:stretch;background:var(--line);margin:2px 4px}
+.panel.cf-tpanel{margin:0 0 16px;padding:0;overflow:hidden}
+.cf-tpanel .ct-scroll{margin:0}
+table.cf-table{min-width:940px;font-size:12.5px}
+table.cf-table tr.is-caido .up,table.cf-table tr.is-caido .down,table.cf-table tr.is-caido .neg-v{color:inherit;font-weight:inherit}
+table.cf-table th,table.cf-table td{padding:8px 7px;vertical-align:middle}
+table.cf-table td:first-child,table.cf-table th:first-child{padding-left:14px}
+table.cf-table td .pill{display:inline-block}
+table.cf-table thead th{padding:0}
+.cf-th{display:flex;align-items:center;gap:3px;width:100%;padding:9px 7px;background:none;border:0;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;cursor:pointer;white-space:nowrap}
+th.n .cf-th{justify-content:flex-end}
+.cf-th:hover,.cf-th:focus-visible{background:rgba(255,255,255,.12)}
+.cf-th .ar{opacity:.45;font-size:11px}
+.cf-th[aria-pressed="true"] .ar{opacity:1}
+.cf-th.static{cursor:default}
+.cf-th.static:hover{background:none}
+table.cf-table th:first-child,table.cf-table td:first-child{position:sticky;left:0;z-index:1}
+table.cf-table thead th:first-child{background:var(--ink)}
+table.cf-table tbody td:first-child{background:var(--surface)}
+table.cf-table tbody tr:hover td:first-child{background:var(--bg)}
+table.cf-table tfoot td:first-child{background:var(--neutral-soft)}
+.cf-go{background:none;border:0;padding:0;font:inherit;font-weight:700;color:var(--ink);cursor:pointer;text-align:left;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+.cf-go:hover,.cf-go:focus-visible{color:var(--accent);text-decoration:underline}
+.cf-go small{font-weight:500;color:var(--muted)}
+table.cf-table tr.is-caido td{color:var(--muted)}
+table.cf-table tr.is-caido .cf-go{color:var(--muted);text-decoration:line-through}
+table.cf-table td .up{color:var(--ok);font-weight:700}
+table.cf-table td .down{color:var(--bad);font-weight:700}
+table.cf-table td .sub{display:block;font-size:11.5px;color:var(--muted);font-weight:500}
+table.cf-table td.neg-v{color:var(--bad)}
+.card.flash{box-shadow:0 0 0 3px var(--accent)}
 .cf-count{margin:0 0 8px auto;font-size:13px;font-weight:600;color:var(--muted)}
 .cf-count:empty{display:none}
 @media(max-width:600px){.cf-sep{display:none}.cf-bar select.inp{min-width:0;width:100%}.cf-bar .field{flex:1 1 140px}.cf-range .inp{width:100%}.cf-count{margin-left:0}}
@@ -552,6 +582,9 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
       <div class="field cf-range"><label for="cfMax">Hasta</label><input class="inp money" id="cfMax" type="text" inputmode="decimal" autocomplete="off" disabled></div>
       <button class="btn btn-ghost" id="cfClear" type="button" hidden>Quitar filtro</button>
       <p class="cf-count" id="cfCount" role="status"></p>
+    </div>
+    <div class="panel cf-tpanel" id="cfTablePanel">
+      <div class="ct-scroll"><table class="gt cf-table" id="cfTable" aria-label="Resumen de cierres"></table></div>
     </div>
     <div class="grid" id="grid" aria-label="Cierres"></div>
   </section>
@@ -1200,7 +1233,7 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
       else if(dp<0){ r.rdiff.dataset.st="bad"; r.rdiffL.textContent="ROI real por debajo del suyo"; r.rdiffV.textContent = "−"+dpt+" puntos"; }
       else { r.rdiff.dataset.st=""; r.rdiffL.textContent="Diferencia de ROI"; r.rdiffV.textContent="Igual"; }
     } else { r.rdiff.dataset.st=""; r.rdiffL.textContent="Diferencia de ROI"; r.rdiffV.textContent = d.roiReal==null && d.roiEllos==null ? "Sin ROI todavía" : d.roiReal==null ? "Falta ROI real" : "Falta ROI de ellos"; }
-    utilUI(id);
+    utilUI(id); cfTableSoon();
     ETAPAS.forEach(function(s,i){
       var e = d[s.k], sr = r.stages[i];
       sr.chk.checked = e.hecho; sr.chk.disabled = readOnly;
@@ -1298,6 +1331,113 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     $("cfClear").hidden = !on;
   }
   var cfTimer = null;
+  /* Tabla resumen de la pestaña Cierres: mismo orden y filtro que las tarjetas */
+  var CF_COLS = [
+    {k:"n", t:"Cierre"}, {t:"Estado"}, {t:"Siguiente paso"},
+    {k:"pedido", t:"T. pedido", n:1}, {k:"real", t:"T. real", n:1}, {t:"Ahorro", n:1},
+    {k:"roiReal", t:"ROI real", n:1}, {k:"roiEllos", t:"ROI ellos", n:1},
+    {k:"utilReal", t:"Util. real", n:1}, {k:"utilDicha", t:"Util. dicha", n:1}, {t:"Dif. util.", n:1}
+  ];
+  function nf1(v){ return new Intl.NumberFormat("es-ES",{maximumFractionDigits:1}).format(v); }
+  function cfTable(ids){
+    var tbl = $("cfTable"); if(!tbl) return;
+    tbl.textContent = "";
+    var thead = el("thead"), hr = el("tr");
+    CF_COLS.forEach(function(c){
+      var th = el("th", c.n ? "n" : null); th.scope = "col";
+      var b = el("button","cf-th"); b.type = "button";
+      if(c.k){
+        var on = cf.sort===c.k;
+        b.append(document.createTextNode(c.t), el("span","ar", on ? (cf.dir==="desc" ? "↓" : "↑") : "↕"));
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+        b.title = "Ordenar por "+c.t.toLowerCase();
+        if(on) th.setAttribute("aria-sort", cf.dir==="desc" ? "descending" : "ascending");
+        b.addEventListener("click", function(){
+          if(cf.sort===c.k) cf.dir = cf.dir==="desc" ? "asc" : "desc";
+          else { cf.sort = c.k; cf.dir = c.k==="n" ? "asc" : "desc"; }
+          renderAll(); var again = tbl.querySelector('.cf-th[data-k="'+c.k+'"]'); if(again) again.focus();
+        });
+        b.dataset.k = c.k;
+      } else { b.classList.add("static"); b.tabIndex = -1; b.append(document.createTextNode(c.t)); }
+      th.append(b); hr.append(th);
+    });
+    thead.append(hr); tbl.append(thead);
+    var tb = el("tbody"), tot = {pedido:0, real:0, ahorro:0, utilReal:0, utilDicha:0, du:0}, has = {}, rois = {roiReal:[], roiEllos:[]}, act = 0;
+    function addTot(k, v){ if(v!=null){ tot[k] += v; has[k] = true; } }
+    ids.forEach(function(id){
+      var d = state[id], st = status(d), tr = el("tr"); if(d.caido) tr.classList.add("is-caido");
+      var dicha = utilDichaEff(d), fromCt = !!ctUtilAnual(d);
+      // Cierre
+      var td0 = el("td"), go = el("button","cf-go"); go.type = "button";
+      go.append(document.createTextNode("C"+d.n+" "), el("small",null, d.salon ? "· "+d.salon : "· sin nombre"));
+      go.title = "Ir a la tarjeta del Cierre "+d.n+(d.salon ? " ("+d.salon+")" : "");
+      go.addEventListener("click", function(){
+        var r = cards[id]; if(!r) return;
+        r.el.scrollIntoView({behavior:"smooth", block:"start"}); r.el.classList.add("flash");
+        setTimeout(function(){ r.el.classList.remove("flash"); }, 1600);
+        try{ r.salon.focus({preventScroll:true}); }catch(e){ r.salon.focus(); }
+      });
+      td0.append(go); tr.append(td0);
+      // Estado
+      var td1 = el("td"), pill = el("span","pill", st.label); pill.dataset.st = st.st; td1.append(pill, el("span","sub", st.done+" de 4 etapas")); tr.append(td1);
+      // Siguiente paso
+      var td3 = el("td");
+      if(d.caido) td3.append(document.createTextNode(d.caido.fecha ? "Caído el "+fmtDate(d.caido.fecha) : "Caído"));
+      else if(st.nextIdx<0) td3.append(document.createTextNode("Traspaso cerrado"));
+      else { td3.append(document.createTextNode(ETAPAS[st.nextIdx].short)); td3.append(el("span","sub", st.fecha ? fmtDate(st.fecha) : "Sin fecha límite")); }
+      tr.append(td3);
+      // Precios
+      tr.append(el("td","n", d.pedido==null ? "–" : EUR.format(d.pedido)));
+      tr.append(el("td","n", d.real==null ? "–" : EUR.format(d.real)));
+      var tdA = el("td","n");
+      if(d.pedido!=null && d.real!=null){
+        var ah = d.pedido - d.real;
+        tdA.append(el("span", ah>0 ? "up" : ah<0 ? "down" : null, (ah<0 ? "−" : "")+EUR.format(Math.abs(ah))));
+        if(d.pedido) tdA.append(el("span","sub", nf1(Math.abs(ah)/d.pedido*100)+" %"));
+      } else tdA.textContent = "–";
+      tr.append(tdA);
+      // ROI
+      tr.append(el("td","n", d.roiReal==null ? "–" : fmtPct(d.roiReal)));
+      tr.append(el("td","n", d.roiEllos==null ? "–" : fmtPct(d.roiEllos)));
+      // Utilidades
+      var tdU = el("td","n", d.utilReal==null ? "–" : EUR.format(d.utilReal)); if(d.utilReal!=null && d.utilReal<0) tdU.classList.add("neg-v"); tr.append(tdU);
+      var tdD = el("td","n"); tdD.append(document.createTextNode(dicha==null ? "–" : EUR.format(dicha)));
+      if(dicha!=null && dicha<0) tdD.classList.add("neg-v");
+      if(fromCt) tdD.append(el("span","sub","Cuentas"));
+      tr.append(tdD);
+      var tdDu = el("td","n");
+      if(d.utilReal!=null && dicha!=null){
+        var du = d.utilReal - dicha;
+        tdDu.append(el("span", du>0 ? "up" : du<0 ? "down" : null, (du>0 ? "+" : du<0 ? "−" : "")+EUR.format(Math.abs(du))));
+        if(dicha) tdDu.append(el("span","sub", nf1(Math.abs(du/dicha*100))+" %"));
+      } else tdDu.textContent = "–";
+      tr.append(tdDu);
+      tb.append(tr);
+      if(!d.caido){
+        act++;
+        addTot("pedido", d.pedido); addTot("real", d.real);
+        if(d.pedido!=null && d.real!=null) addTot("ahorro", d.pedido - d.real);
+        addTot("utilReal", d.utilReal); addTot("utilDicha", dicha);
+        if(d.utilReal!=null && dicha!=null) addTot("du", d.utilReal - dicha);
+        if(d.roiReal!=null) rois.roiReal.push(d.roiReal);
+        if(d.roiEllos!=null) rois.roiEllos.push(d.roiEllos);
+      }
+    });
+    tbl.append(tb);
+    if(ids.length){
+      var tf = el("tfoot"), fr = el("tr");
+      var nCai = ids.length - act;
+      var lab = el("td", null, "Total "+act+(act===1 ? " activo" : " activos")); if(nCai) lab.append(el("span","sub","Sin contar "+nCai+(nCai===1 ? " caído" : " caídos")));
+      lab.colSpan = 3; fr.append(lab);
+      function money(k, signed){ var td = el("td","n", has[k] ? (signed && tot[k]>0 ? "+" : "")+(tot[k]<0 ? "−" : "")+EUR.format(Math.abs(tot[k])) : "–"); if(has[k] && tot[k]<0) td.classList.add("neg-v"); return td; }
+      function avg(arr){ var td = el("td","n"); if(arr.length){ td.append(document.createTextNode(fmtPct(Math.round(arr.reduce(function(a,b){return a+b;},0)/arr.length*100)/100))); td.append(el("span","sub","media")); } else td.textContent = "–"; return td; }
+      fr.append(money("pedido"), money("real"), money("ahorro"), avg(rois.roiReal), avg(rois.roiEllos), money("utilReal"), money("utilDicha"), money("du", true));
+      tf.append(fr); tbl.append(tf);
+    }
+  }
+  var cfTableTimer = null;
+  function cfTableSoon(){ clearTimeout(cfTableTimer); cfTableTimer = setTimeout(function(){ if(loaded) cfTable(cfOrder().filter(cfVisible)); }, 120); }
+
   function cfReorderSoon(key){ if(cf.sort===key || cf.field===key){ clearTimeout(cfTimer); cfTimer = setTimeout(renderAll, 0); } }
 
   function renderAll(){
@@ -1313,6 +1453,8 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
       refresh(id);
     });
     cfUI();
+    clearTimeout(cfTableTimer); cfTable(ids.filter(cfVisible));
+    $("cfTablePanel").hidden = !ids.length || !shown;
     var filtering = ids.length && shown < ids.length;
     $("cfCount").textContent = filtering ? "Mostrando "+shown+" de "+ids.length+" cierres" : "";
     $("cfBar").hidden = !ids.length;
@@ -1536,7 +1678,10 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
       $("view-"+v).hidden = !on;
     });
     if(!fromHash){ try{ history.replaceState(null,"","#"+name); }catch(e){ location.hash = name; } }
-    if(name==="cierres" && loaded && (cf.sort==="utilDicha" || cf.field==="utilDicha")) renderAll();
+    if(name==="cierres" && loaded){
+      if(cf.sort==="utilDicha" || cf.field==="utilDicha") renderAll();
+      else { clearTimeout(cfTableTimer); cfTable(cfOrder().filter(cfVisible)); }
+    }
   }
   ["calendario","cierres","cuentas","gastos","credito","usuarios"].forEach(function(v){
     var t = $("tab-"+v);
@@ -1705,7 +1850,7 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
 
   function ctUpdate(fromTyping){
     var d = state[ctSel]; if(!d || !ctBuiltKey) return;
-    utilUI(ctSel);
+    utilUI(ctSel); cfTableSoon();
     var c = d.cuentas, res = ctCalc(c);
     CT_KEYS.forEach(function(k){
       ctCells[k].forEach(function(inp, j){ if(document.activeElement!==inp){ inp.value = fmt2(c.v[k][j]); inp.classList.remove("invalid"); } });
