@@ -1088,22 +1088,13 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     prices.append(mp.f, mr.f, diff);
 
     var rois = el("div","rois");
-    function pctField(key, label){
-      var f = el("div","field"), lab = el("label",null,label), inp = el("input","money");
-      inp.type="text"; inp.inputMode="decimal"; inp.id=key+"-"+id; lab.htmlFor=inp.id; inp.placeholder="0 %"; inp.autocomplete="off";
-      inp.addEventListener("focus", function(){ if(readOnly) return; var v=state[id][key]; inp.value = v==null ? "" : String(v).replace(".",","); inp.select(); });
-      inp.addEventListener("input", function(){
-        var r = parsePct(inp.value); inp.classList.toggle("invalid", !r.ok);
-        if(r.ok){ state[id][key] = r.v; refresh(id); markDirty(); }
-      });
-      inp.addEventListener("blur", function(){
-        var r = parsePct(inp.value); inp.classList.toggle("invalid", !r.ok);
-        if(r.ok) inp.value = fmtPct(r.v);
-        flushSoon(); cfReorderSoon(key);
-      });
+    function pctField(key, label, how){
+      var f = el("div","field"), lab = el("label",null,label), inp = el("input","money from-ct");
+      inp.type="text"; inp.id=key+"-"+id; lab.htmlFor=inp.id; inp.readOnly = true; inp.tabIndex = -1;
+      inp.title = "Se calcula solo: "+how;
       f.append(lab, inp); return {f:f, inp:inp};
     }
-    var rr = pctField("roiReal","ROI real"), re = pctField("roiEllos","ROI de ellos");
+    var rr = pctField("roiReal","ROI real", "utilidad real ÷ traspaso real"), re = pctField("roiEllos","ROI de ellos", "utilidad dicha ÷ traspaso pedido");
     var rdiff = el("div","diff"), rdiffL = el("span"), rdiffV = el("strong"); rdiff.append(rdiffL, rdiffV);
     rois.append(rr.f, re.f, rdiff);
 
@@ -1225,14 +1216,7 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
       else if(diff<0){ r.diff.dataset.st="bad"; r.diffL.textContent="Por encima de lo pedido"; r.diffV.textContent = EUR.format(-diff)+" · "+String(-pct).replace(".",",")+" %"; }
       else { r.diff.dataset.st=""; r.diffL.textContent="Diferencia"; r.diffV.textContent="Sin descuento"; }
     } else { r.diff.dataset.st=""; r.diffL.textContent="Diferencia"; r.diffV.textContent = d.pedido==null ? "Falta precio pedido" : "Falta precio real"; }
-    if(document.activeElement !== r.roiReal){ r.roiReal.value = fmtPct(d.roiReal); r.roiReal.classList.remove("invalid"); }
-    if(document.activeElement !== r.roiEllos){ r.roiEllos.value = fmtPct(d.roiEllos); r.roiEllos.classList.remove("invalid"); }
-    if(d.roiReal!=null && d.roiEllos!=null){
-      var dp = Math.round((d.roiReal - d.roiEllos)*100)/100, dpt = new Intl.NumberFormat("es-ES",{maximumFractionDigits:2}).format(Math.abs(dp));
-      if(dp>0){ r.rdiff.dataset.st="ok"; r.rdiffL.textContent="ROI real por encima del suyo"; r.rdiffV.textContent = "+"+dpt+" puntos"; }
-      else if(dp<0){ r.rdiff.dataset.st="bad"; r.rdiffL.textContent="ROI real por debajo del suyo"; r.rdiffV.textContent = "−"+dpt+" puntos"; }
-      else { r.rdiff.dataset.st=""; r.rdiffL.textContent="Diferencia de ROI"; r.rdiffV.textContent="Igual"; }
-    } else { r.rdiff.dataset.st=""; r.rdiffL.textContent="Diferencia de ROI"; r.rdiffV.textContent = d.roiReal==null && d.roiEllos==null ? "Sin ROI todavía" : d.roiReal==null ? "Falta ROI real" : "Falta ROI de ellos"; }
+    roiUI(id);
     utilUI(id); cfTableSoon();
     ETAPAS.forEach(function(s,i){
       var e = d[s.k], sr = r.stages[i];
@@ -1259,7 +1243,7 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     r.dReact.hidden = !cai || readOnly;
     r.dropBtn.hidden = readOnly || !!cai || open;
     if(!open) r.dropErr.textContent = "";
-    r.salon.readOnly = readOnly; r.pedido.readOnly = readOnly; r.real.readOnly = readOnly; r.roiReal.readOnly = readOnly; r.roiEllos.readOnly = readOnly; r.utilReal.readOnly = readOnly;
+    r.salon.readOnly = readOnly; r.pedido.readOnly = readOnly; r.real.readOnly = readOnly; r.utilReal.readOnly = readOnly;
     if(readOnly && !d.salon) r.salon.placeholder = "Salón sin nombre";
     r.del.hidden = readOnly;
     r.next.textContent = "";
@@ -1272,9 +1256,26 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     renderSummary();
   }
 
+  /* ROI de la tarjeta, calculados con precios y utilidades. */
+  function roiUI(id){
+    var d = state[id], r = cards[id]; if(!d || !r) return;
+    var rR = roiRealEff(d), rE = roiEllosEff(d), dicha = utilDichaEff(d);
+    r.roiReal.value = rR==null ? "" : fmtPct(rR);
+    r.roiReal.placeholder = d.utilReal==null && !d.real ? "Faltan datos" : d.utilReal==null ? "Falta utilidad real" : !d.real ? "Falta traspaso real" : "";
+    r.roiEllos.value = rE==null ? "" : fmtPct(rE);
+    r.roiEllos.placeholder = dicha==null && !d.pedido ? "Faltan datos" : dicha==null ? "Falta utilidad dicha" : !d.pedido ? "Falta traspaso pedido" : "";
+    if(rR!=null && rE!=null){
+      var dp = Math.round((rR - rE)*100)/100, dpt = new Intl.NumberFormat("es-ES",{maximumFractionDigits:2}).format(Math.abs(dp));
+      if(dp>0){ r.rdiff.dataset.st="ok"; r.rdiffL.textContent="ROI real por encima del suyo"; r.rdiffV.textContent = "+"+dpt+" puntos"; }
+      else if(dp<0){ r.rdiff.dataset.st="bad"; r.rdiffL.textContent="ROI real por debajo del suyo"; r.rdiffV.textContent = "−"+dpt+" puntos"; }
+      else { r.rdiff.dataset.st=""; r.rdiffL.textContent="Diferencia de ROI"; r.rdiffV.textContent="Igual"; }
+    } else { r.rdiff.dataset.st=""; r.rdiffL.textContent="Diferencia de ROI"; r.rdiffV.textContent = rR==null && rE==null ? "Sin ROI todavía" : rR==null ? "Falta ROI real" : "Falta ROI de ellos"; }
+  }
+
   /* Parte de utilidad de la tarjeta. Se llama también al cambiar la tabla de Cuentas. */
   function utilUI(id){
     var d = state[id], r = cards[id]; if(!d || !r) return;
+    roiUI(id);
     var ct = ctUtilAnual(d), dicha = ct ? ct.v : d.utilDicha;
     if(document.activeElement !== r.utilReal){ r.utilReal.value = d.utilReal==null ? "" : EUR.format(d.utilReal); r.utilReal.classList.remove("invalid"); }
     r.utilDicha.readOnly = readOnly || !!ct;
@@ -1309,7 +1310,10 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     else if(mul<0) ids.reverse();
     return ids.sort(function(a,b){ return (state[a].caido?1:0) - (state[b].caido?1:0); });   // estable: caídos al final
   }
-  function cfVal(id, k){ return k==="utilDicha" ? utilDichaEff(state[id]) : state[id][k]; }
+  function cfVal(id, k){
+    var d = state[id];
+    return k==="utilDicha" ? utilDichaEff(d) : k==="roiReal" ? roiRealEff(d) : k==="roiEllos" ? roiEllosEff(d) : d[k];
+  }
   function cfVisible(id){
     if(!cf.field) return true;
     var lo = cfParse(cf.field, cf.min), hi = cfParse(cf.field, cf.max);
@@ -1397,8 +1401,9 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
       } else tdA.textContent = "–";
       tr.append(tdA);
       // ROI
-      tr.append(el("td","n", d.roiReal==null ? "–" : fmtPct(d.roiReal)));
-      tr.append(el("td","n", d.roiEllos==null ? "–" : fmtPct(d.roiEllos)));
+      var rR = roiRealEff(d), rE = roiEllosEff(d);
+      var tdR = el("td","n", rR==null ? "–" : fmtPct(rR)); if(rR!=null && rR<0) tdR.classList.add("neg-v"); tr.append(tdR);
+      var tdE = el("td","n", rE==null ? "–" : fmtPct(rE)); if(rE!=null && rE<0) tdE.classList.add("neg-v"); tr.append(tdE);
       // Utilidades
       var tdU = el("td","n", d.utilReal==null ? "–" : EUR.format(d.utilReal)); if(d.utilReal!=null && d.utilReal<0) tdU.classList.add("neg-v"); tr.append(tdU);
       var tdD = el("td","n"); tdD.append(document.createTextNode(dicha==null ? "–" : EUR.format(dicha)));
@@ -1419,8 +1424,8 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
         if(d.pedido!=null && d.real!=null) addTot("ahorro", d.pedido - d.real);
         addTot("utilReal", d.utilReal); addTot("utilDicha", dicha);
         if(d.utilReal!=null && dicha!=null) addTot("du", d.utilReal - dicha);
-        if(d.roiReal!=null) rois.roiReal.push(d.roiReal);
-        if(d.roiEllos!=null) rois.roiEllos.push(d.roiEllos);
+        if(rR!=null) rois.roiReal.push(rR);
+        if(rE!=null) rois.roiEllos.push(rE);
       }
     });
     tbl.append(tb);
@@ -1438,7 +1443,9 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
   var cfTableTimer = null;
   function cfTableSoon(){ clearTimeout(cfTableTimer); cfTableTimer = setTimeout(function(){ if(loaded) cfTable(cfOrder().filter(cfVisible)); }, 120); }
 
-  function cfReorderSoon(key){ if(cf.sort===key || cf.field===key){ clearTimeout(cfTimer); cfTimer = setTimeout(renderAll, 0); } }
+  var CF_DEPS = {roiReal:["real","utilReal"], roiEllos:["pedido","utilDicha"]};
+  function cfUses(k, key){ return k===key || (CF_DEPS[k] && CF_DEPS[k].indexOf(key)>=0); }
+  function cfReorderSoon(key){ if(cfUses(cf.sort, key) || cfUses(cf.field, key)){ clearTimeout(cfTimer); cfTimer = setTimeout(renderAll, 0); } }
 
   function renderAll(){
     if(!loaded) return;
@@ -1679,7 +1686,7 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
     });
     if(!fromHash){ try{ history.replaceState(null,"","#"+name); }catch(e){ location.hash = name; } }
     if(name==="cierres" && loaded){
-      if(cf.sort==="utilDicha" || cf.field==="utilDicha") renderAll();
+      if(["utilDicha","roiEllos"].indexOf(cf.sort)>=0 || ["utilDicha","roiEllos"].indexOf(cf.field)>=0) renderAll();
       else { clearTimeout(cfTableTimer); cfTable(cfOrder().filter(cfVisible)); }
     }
   }
@@ -1740,6 +1747,10 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
   }
   /* «Utilidad dicha»: la de Cuentas cuando hay datos; si no, la que se haya escrito a mano en la tarjeta. */
   function utilDichaEff(d){ var u = ctUtilAnual(d); return u ? u.v : d.utilDicha; }
+  /* ROI calculados (ya no se escriben a mano):
+     ROI real = utilidad real ÷ traspaso real · ROI de ellos = utilidad dicha ÷ traspaso pedido */
+  function roiRealEff(d){ return d.utilReal!=null && d.real ? Math.round(d.utilReal/d.real*10000)/100 : null; }
+  function roiEllosEff(d){ var u = utilDichaEff(d); return u!=null && d.pedido ? Math.round(u/d.pedido*10000)/100 : null; }
   function ctLabel(d){ return "Cierre "+d.n+(d.salon ? " · "+d.salon : "")+(d.caido ? " (caído)" : ""); }
 
   function renderCuentas(){
@@ -1887,13 +1898,13 @@ table.gt tbody tr.cr-det td{background:var(--bg);padding:6px 8px 10px}
       tile("Gastos asignados", EUR.format(gx), "Sin IVA. Falta el precio del traspaso para calcular la recuperación");
     }
     // ROI de ellos: utilidad anual de su cuenta de resultados sobre el precio que piden por el traspaso
-    var base = d.pedido!=null ? d.pedido : d.real, baseTxt = d.pedido!=null ? "pedido" : "real";
+    var base = d.pedido, baseTxt = "pedido";
     if(base){
       var roi = anual/base*100;
       tile("ROI de ellos", new Intl.NumberFormat("es-ES",{maximumFractionDigits:1}).format(roi)+" %",
            "Utilidad "+(meses===12 ? "anual" : "anualizada ("+meses+" m)")+" ÷ "+baseTxt+" "+EUR.format(base), roi<0 ? "neg" : null);
     } else {
-      tile("ROI de ellos", "–", "Falta el precio del traspaso en la pestaña Cierres");
+      tile("ROI de ellos", "–", "Falta el traspaso pedido en la pestaña Cierres");
     }
   }
 
